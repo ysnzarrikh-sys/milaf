@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#182742">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="مِلَف">
+<meta name="description" content="مِلَف: محرّر PDF فالهاتف. ضم، تقسيم، ترتيب، تدوير، ضغط، علامة مائية، أرقام صفحات، تعليق، توقيع و كتابة بالعربية. الملف ما كيطلعش للسيرفر: كل شي ف التيليفون، بلا حساب و بلا علامة مائية.">
+<title>مِلَف — محرّر PDF فالهاتف</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23182742'/%3E%3Cpath d='M17 14h22l9 9v27H17z' fill='%23eef3f8'/%3E%3Cpath d='M39 14v9h9' fill='%23c3d3e2'/%3E%3Cpath d='M23 30h17M23 36h17M23 42h11' stroke='%23182742' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+<div id="app">
+
+  <header class="top">
+    <div class="brand">
+      <span class="mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2.5h8l4.5 4.5V21.5H6z"/><path d="M14 2.5V7h4.5"/><path d="M9 12h6M9 16h4"/></svg>
+      </span>
+      <span>
+        <b>مِلَف</b>
+        <small>محرّر PDF فالهاتف</small>
+      </span>
+    </div>
+    <span class="pill" id="privacyPill">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7a4 4 0 0 1 8 0v3.5"/></svg>
+      بلا رفع
+    </span>
+  </header>
+
+  <section class="hero">
+    <h1>عدّل PDF ديالك، و الملف ما كيخرجش من التيليفون.</h1>
+    <p>بلا رفع للسيرفر، بلا حساب، بلا علامة مائية، بلا حد فالصفحات. حتى اتصال ما كيدار: كل عملية كتوقع ف هاد الصفحة.</p>
+    <div class="hero-actions">
+      <button class="btn primary" id="btnAddPdf">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        زيد PDF
+      </button>
+      <button class="btn ghost" id="btnAddImages">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="10" r="1.6"/><path d="M4 17l5-4.5 4 3.5 3-2.5 4 3.5"/></svg>
+        صور إلى PDF
+      </button>
+    </div>
+    <input type="file" id="filePdf" accept="application/pdf,.pdf" multiple hidden>
+    <input type="file" id="fileImg" accept="image/*" multiple hidden>
+  </section>
+
+  <section class="card" id="filesCard" hidden>
+    <div class="card-head">
+      <h2>الملفات</h2>
+      <span class="meta" id="filesMeta"></span>
+    </div>
+    <ul class="filelist" id="fileList"></ul>
+  </section>
+
+  <section class="card" id="currentCard" hidden>
+    <div class="card-head">
+      <div class="grow">
+        <h2 id="curName">—</h2>
+        <span class="meta" id="curMeta"></span>
+      </div>
+      <button class="iconbtn" id="btnUndo" title="تراجع" aria-label="تراجع" hidden>
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h9a7 7 0 0 1 0 14H7"/></svg>
+      </button>
+    </div>
+
+    <div class="strip-wrap">
+      <div class="strip" id="pageStrip"></div>
+    </div>
+
+    <div class="out">
+      <button class="btn primary" id="btnSave">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v11"/><path d="M7.5 10l4.5 4.5 4.5-4.5"/><path d="M4 17.5v2.5h16v-2.5"/></svg>
+        تحميل الملف
+      </button>
+      <button class="btn line" id="btnShare" hidden>مشاركة</button>
+    </div>
+  </section>
+
+  <section class="tools" id="tools" hidden>
+    <h2 class="sectitle">الأدوات</h2>
+    <div class="toolgrid" id="toolGrid"></div>
+  </section>
+
+  <section class="card subtle" id="whyCard">
+    <h2 class="sectitle">علاش هاد التطبيق مختلف</h2>
+    <ul class="whylist">
+      <li><b>الملف ما كيطلعش.</b> لا سيرفر، لا حساب. الصفحة كتخدم ف التيليفون بوحدها.</li>
+      <li><b>بلا علامة مائية و بلا حد.</b> ما كاينش «حمّل النسخة المدفوعة» من بعد ما تكمل.</li>
+      <li><b>العربية كتخرج صحيحة.</b> الحروف كتلتحم و الاتجاه من اليمين لليسار.</li>
+      <li><b>كيخدم بلا انترنت.</b> زيدو للشاشة الرئيسية و خدم بيه حتى بلا شبكة.</li>
+    </ul>
+  </section>
+
+  <footer class="foot">
+    <span>مِلَف — نسخة 1.0</span>
+    <span class="dot">•</span>
+    <a href="https://ysnzarrikh-sys.github.io/warraq/">سكانير الورق: ورّاق</a>
+  </footer>
+</div>
+
+<!-- bottom sheet -->
+<div class="scrim" id="scrim" hidden></div>
+<section class="sheet" id="sheet" hidden aria-modal="true" role="dialog">
+  <div class="grab"></div>
+  <header class="sheet-head">
+    <h3 id="sheetTitle">—</h3>
+    <button class="iconbtn" id="sheetClose" aria-label="سد">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </header>
+  <div class="sheet-body" id="sheetBody"></div>
+  <footer class="sheet-foot" id="sheetFoot"></footer>
+</section>
+
+<div class="busy" id="busy" hidden>
+  <div class="busy-box">
+    <div class="spinner"></div>
+    <p id="busyText">كنخدم…</p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>
