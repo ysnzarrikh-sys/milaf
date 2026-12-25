@@ -1,12 +1,12 @@
 /* pdfdoc.js — pdf.js: فتح الملفات، رسم الصفحات و المصغرات. كل شي محلي. */
 
-import * as pdfjsLib from '../vendor/pdfjs/pdf.min.js';
+import * as pdfjsLib from '../vendor/pdf.min.js';
 
 let workerSet = false;
 function ensureWorker() {
   if (workerSet) return;
   try {
-    const url = new URL('../vendor/pdfjs/pdf.worker.min.js', import.meta.url);
+    const url = new URL('../vendor/pdf.worker.min.js', import.meta.url);
     pdfjsLib.GlobalWorkerOptions.workerPort = new Worker(url, { type: 'module' });
   } catch (_) { /* pdf.js كيدير fallback بلا worker */ }
   workerSet = true;
