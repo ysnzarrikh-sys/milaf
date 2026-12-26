@@ -7,6 +7,7 @@ import * as CT from './canvastext.js';
 import { zipStore } from './zip.js';
 
 const $ = (s, r = document) => r.querySelector(s);
+let hasDraft = false;
 const TEST = new URLSearchParams(location.search).has('test');
 
 /* ------------------------------------------------------------------ */
@@ -16,7 +17,7 @@ const TEST = new URLSearchParams(location.search).has('test');
 const S = { files: [], curId: null };
 const cur = () => S.files.find(f => f.id === S.curId) || null;
 let uid = 0;
-const nid = () => 'f' + (++uid);
+const nid = () => 'f' + Date.now().toString(36) + '-' + (++uid).toString(36).padStart(5, '0') + '-' + Math.random().toString(36).slice(2);
 
 const fmtSize = n => (n < 1024 ? n + ' B' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(2) + ' MB');
 
@@ -71,6 +72,75 @@ function toast(msg, ms = 2800) {
 /*  الملفات                                                            */
 /* ------------------------------------------------------------------ */
 
+// Store the actual PDF bytes, not PDF.js handles or just file names. No uploads.
+let workspaceDB = null;
+let pendingWrites = 0;
+const unsaved = new Set();
+
+function storageWarning() {
+  toast('ما قدرناش نحفظو التغييرات فهاد المتصفح. حمّل الملف قبل ما تسد الصفحة.', 7000);
+}
+
+function openWorkspace() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('milaf-workspace', 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore('files', { keyPath: 'id' });
+      req.result.createObjectStore('meta');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function restoreWorkspace() {
+  workspaceDB = await openWorkspace();
+  const tx = workspaceDB.transaction(['files', 'meta'], 'readonly');
+  const filesReq = tx.objectStore('files').getAll();
+  const selectedReq = tx.objectStore('meta').get('current');
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onabort = () => reject(tx.error);
+  });
+  let failed = false;
+  for (const record of filesReq.result.sort((a, b) => a.id.localeCompare(b.id))) {
+    try {
+      const js = await PD.openPdf(record.bytes);
+      S.files.push({ ...record, size: record.bytes.length, pageCount: js.numPages, js });
+    } catch (_) { failed = true; }
+  }
+  S.curId = S.files.some(f => f.id === selectedReq.result) ? selectedReq.result : S.files.at(-1)?.id ?? null;
+  if (failed) toast('بعض الملفات المحفوظة ما تحلوش.', 5500);
+}
+
+async function saveWorkspace(file = null, removedId = null) {
+  const key = file?.id ?? removedId ?? 'current';
+  pendingWrites++;
+  try {
+    if (!workspaceDB) throw new Error('Local storage unavailable');
+    const tx = workspaceDB.transaction(['files', 'meta'], 'readwrite');
+    const done = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    const files = tx.objectStore('files');
+    if (removedId) files.delete(removedId);
+    if (file) {
+      const { id, name, bytes, pageCount, size, history } = file;
+      files.put({ id, name, bytes, pageCount, size, history });
+    }
+    tx.objectStore('meta').put(S.curId, 'current');
+    await done;
+    unsaved.delete(key);
+    return true;
+  } catch (_) {
+    unsaved.add(key);
+    storageWarning();
+    return false;
+  } finally { pendingWrites--; }
+}
+
+
 async function addPdfs(fileList) {
   const arr = Array.from(fileList).filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
   if (!arr.length) return toast('ما لقيت حتى PDF ف اللي ختاريتي');
@@ -89,6 +159,7 @@ async function addPdfs(fileList) {
       S.files.push(file);
       S.curId = file.id;
       added++;
+      await saveWorkspace(file);
     }
     if (added) render();
   } finally { busy(false); }
@@ -102,9 +173,10 @@ function removeFile(id) {
   S.files.splice(i, 1);
   if (S.curId === id) S.curId = S.files.length ? S.files[Math.min(i, S.files.length - 1)].id : null;
   render();
+  saveWorkspace(null, id);
 }
 
-function setCurrent(id) { S.curId = id; render(); }
+function setCurrent(id) { S.curId = id; render(); saveWorkspace(); }
 
 /** كتطبق عملية على الملف الحالي، و كتسجل نسخة للتراجع. */
 async function applyOp(label, producer) {
@@ -120,7 +192,7 @@ async function applyOp(label, producer) {
     try { f.js && f.js.destroy && f.js.destroy(); } catch (_) {}
     f.bytes = bytes; f.size = bytes.length; f.pageCount = js.numPages; f.js = js;
     render();
-    toast(label + ' ✓');
+    if (await saveWorkspace(f)) toast(label + ' ✓');
     return true;
   } catch (e) {
     console.error(e);
@@ -132,14 +204,17 @@ async function applyOp(label, producer) {
 async function undo() {
   const f = cur();
   if (!f || !f.history.length) return;
-  const h = f.history.pop();
+  const h = f.history[f.history.length - 1];
   busy(true, 'كنرجع…');
   try {
     const js = await PD.openPdf(h.bytes);
     try { f.js && f.js.destroy && f.js.destroy(); } catch (_) {}
+    f.history.pop();
     f.bytes = h.bytes; f.size = h.size; f.pageCount = h.pageCount; f.js = js;
     render();
-    toast('رجعت للنسخة اللي قبل');
+    if (await saveWorkspace(f)) toast('رجعت للنسخة اللي قبل');
+  } catch (e) {
+    toast(PD.errText(e), 4000);
   } finally { busy(false); }
 }
 
@@ -546,6 +621,7 @@ async function addBytesAsFile(bytes, name) {
     S.files.push(file);
     S.curId = file.id;
     render();
+    await saveWorkspace(file);
     return file;
   } finally { busy(false); }
 }
@@ -616,6 +692,7 @@ async function openEditor() {
   const layerCount = () => {
     let n = 0;
     for (const l of layers.values()) n += l.strokes.length + l.texts.length + l.sigs.length;
+    hasDraft = n > 0;
     return n;
   };
 
@@ -689,11 +766,7 @@ async function openEditor() {
       } else ctx.stroke();
     }
     for (const t of L.texts) {
-      const img = t._img;
-      if (!img) continue;
-      const hPx = t.size * W * 1.55;
-      const wPx = hPx * (img.width / img.height);
-      ctx.drawImage(img, t.x * W, t.y * H, wPx, hPx);
+      paintAnnotationText(ctx, t, W, H);
     }
     for (const g of L.sigs) {
       const img = g._img;
@@ -717,19 +790,22 @@ async function openEditor() {
       const p = relPos(ev);
       drawing = { points: [p], color: ink, w: strokeW };
       getLayer(pageNo).strokes.push(drawing);
+      hasDraft = true;
       paintOverlay();
     } else if (mode === 'text') {
-      const p = relPos(ev);
+      const p = relPos(ev), targetPage = pageNo, size = textSize, color = textColor;
       const txt = await askText();
       if (!txt) return;
-      const img = CT.textImage(txt, { size: 96, color: textColor, maxWidth: 0 });
-      if (!img) return;
-      const imgEl = new Image();
-      imgEl.src = img.canvas.toDataURL();
-      await imgEl.decode().catch(() => {});
-      getLayer(pageNo).texts.push({
-        x: p.x, y: p.y, text: txt, size: textSize, color: textColor, _img: imgEl,
+      await CT.ensureFonts();
+      if ($('#sheet').hidden || !wrap.isConnected) return;
+      const rtl = CT.dirOf(txt.match(/\p{L}/u)?.[0] || txt) === 'rtl';
+      // Keep font size tied to page width, not the total height of the text image.
+      // Give Arabic ascenders, descenders and marks room, and wrap on the page.
+      const img = CT.textImage(annotationLines(txt, rtl, 96 * 0.86 / size), {
+        size: 96, color, dir: rtl ? 'rtl' : 'ltr', lineHeight: rtl ? 1.75 : 1.55,
       });
+      if (!img) return;
+      getLayer(targetPage).texts.push({ x: p.x, y: p.y, size, rtl, _img: img.canvas });
       paintOverlay();
       refreshBar();
     } else if (mode === 'sign') {
@@ -935,9 +1011,41 @@ async function openEditor() {
       });
       if (ok) closeSheet();
     }),
-  ], () => { window.__usePad = null; });
+  ], () => { window.__usePad = null; hasDraft = false; });
 
   await showPage();
+}
+
+function annotationLines(text, rtl, maxWidth) {
+  const ctx = CT.canvas(1, 1).getContext('2d');
+  ctx.font = `400 96px ${CT.FONT_STACK}`;
+  ctx.direction = rtl ? 'rtl' : 'ltr';
+  return text.replace(/\r\n?/g, '\n').split('\n').map(paragraph => {
+    // Keep digit groups like 1 250 or 26/12/2026 in reading order and on one line.
+    const shaped = rtl ? paragraph.replace(/\p{Nd}+(?:[ .,/:%\u00a0\u202f\u066b\u066c-]\p{Nd}+)*/gu,
+      group => '\u2066' + group.replace(/ /g, '\u202f') + '\u2069') : paragraph;
+    const words = shaped.trim().split(/[ \t]+/);
+    const lines = [];
+    let line = '';
+    for (const word of words) {
+      const next = line ? line + ' ' + word : word;
+      if (line && ctx.measureText(next).width > maxWidth) { lines.push(line); line = word; }
+      else line = next;
+    }
+    lines.push(line);
+    return lines.join('\n');
+  }).join('\n');
+}
+
+function paintAnnotationText(ctx, t, W, H) {
+  const img = t._img;
+  if (!img) return;
+  const pad = W * 0.015;
+  const scale = Math.min(t.size * W / 96, (W - 2 * pad) / img.width, (H - 2 * pad) / img.height);
+  const w = img.width * scale, h = img.height * scale;
+  const x = Math.max(pad, Math.min(t.x * W - (t.rtl ? w : 0), W - w - pad));
+  const y = Math.max(pad, Math.min(t.y * H, H - h - pad));
+  ctx.drawImage(img, x, y, w, h);
 }
 
 /** كيبني canvas ديال الطبقة ف اتجاه الصفحة غير المدوّر، بدقة عالية. */
@@ -969,10 +1077,7 @@ async function buildCommitCanvas(f, pageNo, L) {
     } else ctx.stroke();
   }
   for (const t of L.texts) {
-    if (!t._img) continue;
-    const hPx = t.size * W * 1.55;
-    const wPx = hPx * (t._img.width / t._img.height);
-    ctx.drawImage(t._img, t.x * W, t.y * H, wPx, hPx);
+    paintAnnotationText(ctx, t, W, H);
   }
   for (const g of L.sigs) {
     if (!g._img) continue;
@@ -1238,8 +1343,18 @@ async function shareCurrent() {
 /*  التشغيل                                                            */
 /* ------------------------------------------------------------------ */
 
-function init() {
+async function init() {
+  // Register before the await so the document's load event cannot be missed.
+  if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
+    const register = () => navigator.serviceWorker.register('./sw.js').catch(() => {});
+    if (document.readyState === 'complete') register();
+    else window.addEventListener('load', register, { once: true });
+  }
   renderTools();
+  busy(true, 'كنسترجعو الملفات…');
+  try { await restoreWorkspace(); }
+  catch (_) { storageWarning(); }
+  finally { busy(false); }
   render();
 
   $('#btnAddPdf').onclick = () => $('#filePdf').click();
@@ -1271,14 +1386,8 @@ function init() {
 
   // منع فقدان الشغل بلا قصد
   window.addEventListener('beforeunload', e => {
-    if (S.files.length) { e.preventDefault(); e.returnValue = ''; }
+    if (pendingWrites || unsaved.size || hasDraft) { e.preventDefault(); e.returnValue = ''; }
   });
-
-  if ('serviceWorker' in navigator && !location.search.includes('nosw')) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
-    });
-  }
 
   if (TEST) {
     window.__milaf = {
