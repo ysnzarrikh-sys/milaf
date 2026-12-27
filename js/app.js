@@ -140,6 +140,30 @@ async function saveWorkspace(file = null, removedId = null) {
   } finally { pendingWrites--; }
 }
 
+/* مفتاح/قيمة فمخزن meta: للتوقيع المحفوظ و أي حاجة صغيرة خرى */
+function metaGet(key) {
+  return new Promise((resolve) => {
+    try {
+      if (!workspaceDB) return resolve(null);
+      const tx = workspaceDB.transaction('meta', 'readonly');
+      const req = tx.objectStore('meta').get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    } catch (_) { resolve(null); }
+  });
+}
+function metaPut(key, value) {
+  return new Promise((resolve) => {
+    try {
+      if (!workspaceDB) return resolve(false);
+      const tx = workspaceDB.transaction('meta', 'readwrite');
+      if (value === null || value === undefined) tx.objectStore('meta').delete(key);
+      else tx.objectStore('meta').put(value, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onabort = () => resolve(false);
+    } catch (_) { resolve(false); }
+  });
+}
 
 async function addPdfs(fileList) {
   const arr = Array.from(fileList).filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
@@ -702,6 +726,7 @@ async function openEditor() {
   let textSize = 0.03;   // نسبة من عرض الصفحة
   let textColor = '#111111';
   let sig = null;        // {url, w, h}
+  let savedSig = null;   // التوقيع المحفوظ فالهاتف
   let drawRect = null;   // آخر canvas مرسوم
   let drawing = null;
 
@@ -912,19 +937,23 @@ async function openEditor() {
     }
 
     if (mode === 'sign') {
+      const savedBox = mk('div');
+      savedBox.hidden = true;
+      const padBox = mk('div');
+      controls.append(savedBox, padBox);
       const padWrap = mk('div', 'sigpad-wrap');
       const pad = document.createElement('canvas');
       pad.className = 'sigpad';
       padWrap.append(pad);
-      controls.append(padWrap);
+      padBox.append(padWrap);
       const row = mk('div', 'row');
       row.style.marginTop = '8px';
       row.append(
         btn('مسح', 'line', () => clearPad()),
         btn('استعمل التوقيع', 'ghost', () => usePad()),
       );
-      controls.append(row);
-      hint.textContent = 'ارسم التوقيع فالمربع الأبيض، من بعد دق فالصفحة فين تحطو.';
+      padBox.append(row);
+      hint.textContent = 'ارسم التوقيع فالمربع الأبيض، من بعد دق فالصفحة فين تحطو. كيتحفظ فالهاتف باش ما تعاودش ترسمو.';
 
       let padCtx = null;
       let padDrawing = false;
@@ -965,8 +994,48 @@ async function openEditor() {
         const crop = CT.cropToAlpha(pad, 6);
         if (!crop) return toast('ارسم التوقيع الأول');
         sig = { url: crop.canvas.toDataURL(), w: crop.w, h: crop.h };
-        toast('التوقيع واجد: دق فالصفحة باش تحطو');
+        savedSig = sig;
+        metaPut('signature', sig);
+        paintSaved();
+        toast('تسجل فالهاتف: دق فالصفحة باش تحطو');
       }
+      function paintSaved() {
+        savedBox.innerHTML = '';
+        if (!savedSig) {
+          savedBox.hidden = true;
+          padBox.hidden = false;
+          return;
+        }
+        const box = mk('div', 'sigpad');
+        box.style.display = 'grid';
+        box.style.placeItems = 'center';
+        box.style.height = 'auto';
+        box.style.minHeight = '104px';
+        box.style.padding = '8px';
+        box.style.borderStyle = 'solid';
+        const img = document.createElement('img');
+        img.src = savedSig.url;
+        img.alt = 'التوقيع المحفوظ';
+        img.style.maxWidth = '100%';
+        img.style.maxHeight = '110px';
+        img.style.display = 'block';
+        box.append(img);
+        const cap = mk('div', 'hint', 'هادا التوقيع المحفوظ فالهاتف. دق فالصفحة فين بغيت تحطو.');
+        const acts = mk('div', 'row');
+        acts.style.marginTop = '8px';
+        acts.append(
+          btn('بدّل التوقيع', 'line', () => { savedSig = null; sig = null; paintSaved(); clearPad(); }),
+          btn('حيّد المحفوظ', 'line', async () => { await metaPut('signature', null); savedSig = null; sig = null; paintSaved(); clearPad(); toast('تحيّد التوقيع المحفوظ'); }),
+        );
+        savedBox.append(box, cap, acts);
+        savedBox.hidden = false;
+        padBox.hidden = true;
+        hint.textContent = 'التوقيع المحفوظ واجد: دق فالصفحة فين تحطو.';
+      }
+      metaGet('signature').then(v => {
+        if (v && v.url) { savedSig = v; sig = v; }
+        paintSaved();
+      });
     }
   }
 
@@ -1401,3 +1470,4 @@ async function init() {
 }
 
 init();
+
