@@ -1,5 +1,5 @@
 /* مِلَف — service worker: التطبيق كيبقى شاد فالتيليفون و كيخدم بلا انترنت. */
-const VERSION = 'milaf-v2';
+const VERSION = 'milaf-v3';
 const SHELL = [
   './',
   './index.html',
@@ -54,3 +54,4 @@ self.addEventListener('fetch', e => {
     }))
   );
 });
+
